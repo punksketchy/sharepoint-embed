@@ -1,0 +1,323 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GCA Map Prototype</title>
+<style>
+  :root {
+    --bg: #edf4f6; --paper: #fff; --ink: #172c39; --muted: #425968;
+    --active: #146775; --inactive: #e1e7eb; --border: #cbdce1; --focus: #bd611b;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.5 system-ui, sans-serif; }
+  main { max-width: 1180px; margin: auto; padding: clamp(14px, 4vw, 40px); }
+  header,.card { border: 1px solid var(--border); border-radius: 18px; padding: clamp(14px, 3vw, 28px); }
+  header { background: var(--active); color: white; }
+  h1, h2, h3, h4, p { margin: 0 0.5em; }
+  h1 { font-size: clamp(2rem, 6vw, 3.3rem); line-height: 1.1; }
+  .eyebrow { font-size:.78rem; font-weight: 750; letter-spacing:.1em; text-transform: uppercase; }
+  .card { margin-top: 16px; background: var(--paper); }
+  .muted { color: var(--muted); }
+  .widget { display: grid; grid-template-columns: minmax(0, 1.65fr) minmax(250px, 1fr); gap: 18px; }
+  .grid { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: clamp(2px,.5vw, 7px); margin: 12px 0; }
+  .tile {
+    min-width: 0; min-height: 23px; aspect-ratio: 1.12;
+    background: var(--inactive); color: var(--ink); border: 1px solid var(--border);
+    border-radius: 6px; font: 750 clamp(.59rem, 1.45vw,.94rem)/1 system-ui; padding: 0; cursor: pointer;
+  }
+  .tile.active { background: var(--active); color: white; border-color: var(--active); }
+  .tile.active:hover,.tile[aria-pressed="true"] { box-shadow: inset 0 0 0 2px var(--focus); }
+  :focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+  .strip,.legend { display: flex; flex-wrap: wrap; gap: 7px; align-items: center; margin: 8px 0; }
+  .strip.tile { width: 42px; min-height: 36px; }
+  .strip span { min-width: 73px; font-size:.85rem; font-weight: 650; }
+  .legend { gap: 14px; font-size:.85rem; }
+  .swatch { display: inline-block; width:.85rem; height:.85rem; margin-right: 5px; border-radius: 3px; background: var(--inactive); }
+  .swatch.on { background: var(--active); }
+  select,.close { font: inherit; border: 1px solid var(--border); border-radius: 7px; background: var(--paper); color: var(--ink); padding: 5px 9px; }
+  .hint { padding: 14px; background: var(--bg); border-radius: 12px; }
+  .popup { background: var(--paper); border: 1px solid var(--border); border-radius: 14px; box-shadow: 0 8px 25px #172c3926; }
+  .pophead { position: relative; padding: 12px 48px 8px 14px; border-bottom: 1px solid var(--border); }
+  .close { position: absolute; top: 8px; right: 8px; cursor: pointer; }
+  .popbody { max-height: 380px; overflow: auto; padding: 10px 14px 14px; }
+  .group +.group { border-top: 1px solid var(--border); margin-top: 10px; padding-top: 10px; }
+  .group h4 small { display: block; color: var(--muted); text-transform: uppercase; }
+  .group ul { margin: 0; padding-left: 20px; font-size:.89rem; }
+  .group li { margin: 4px 0; }
+  details { padding: 6px 0; border-bottom: 1px solid var(--border); }
+  summary { cursor: pointer; font-weight: 650; }
+  .directory-body { padding: 10px; }
+  @media (max-width: 760px) {
+    .widget { grid-template-columns: 1fr; }
+    .popup { position: fixed; inset: auto 12px 12px; z-index: 10; }
+    .popbody { max-height: 40vh; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <p class="eyebrow">Interaction prototype · November 2026</p>
+    <h1>GCA Client Map</h1>
+    <p>Explore Program Managers and project assignments by U.S. state or territory.</p>
+  </header>
+
+  <section class="card">
+    <h2>Explore the map</h2>
+    <p class="muted">Hover over a tile with assignments for the full pop-up.
+      Select a tile to keep its details open. Press Escape to close.</p>
+    <div class="legend">
+      <span><i class="swatch on" aria-hidden="true"></i>Has prototype assignments</span>
+      <span><i class="swatch" aria-hidden="true"></i>No prototype assignments</span>
+    </div>
+    <div class="widget">
+      <div>
+        <label for="jurisdiction">Jump to jurisdiction</label>
+        <select id="jurisdiction"><option value="">Choose a code</option></select>
+        <div class="grid" id="grid" role="group" aria-label="State and district tiles"></div>
+        <div class="strip" id="insets" role="group" aria-label="Alaska and Hawaii"><span>Insets</span></div>
+        <div class="strip" id="territories" role="group" aria-label="U.S. territories"><span>Territories</span></div>
+        <small class="muted">Schematic tiles for interaction testing, not geographic boundaries.</small>
+      </div>
+      <div>
+        <p class="hint muted" id="hint">Try <strong>OR</strong> for multiple Program Managers,
+          <strong>PR</strong> for a territory, or <strong>AK</strong> for an inactive tile.</p>
+        <aside class="popup" id="popup" aria-labelledby="popup-title" hidden>
+          <div class="pophead">
+            <p class="eyebrow" id="popup-mode"></p>
+            <h3 id="popup-title"></h3>
+            <button type="button" class="close" id="close" aria-label="Close assignments">×</button>
+          </div>
+          <div class="popbody" id="popup-body" tabindex="0" role="region"
+               aria-label="Grouped project assignments"></div>
+        </aside>
+      </div>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>Assignment directory</h2>
+    <p class="muted" id="snapshot"></p>
+    <div id="directory"></div>
+  </section>
+  <noscript>Enable JavaScript in your browser to use the map.</noscript>
+</main>
+
+<script>
+(() => {
+  const rows = `AL|Chris Kutzer|PMO|JJ Dunn
+AR|Jeff McDermott|DHS PMO 2024|Jeff McDermott
+AZ|Kim Smith|AHCCCS MES Mod Roadmap|Kim Smith
+CT|Jean Doeringsfeld|METS IV&V|Melissa Price
+GA|Nancy Ferguson|CAI DPH/GTA EISM IV&V|Deb Legreid
+HI|Kim Smith|DHS MQD Ind. Security Assess.|Kim Smith
+HI|Kim Smith|MQD HAP PM|Lauire Sturgis
+ID|Lisa Alger|MMIS SITA|Janice Gillett
+IL|Lisa Alger|IES PMO|Jeff Keller
+IL|Randy Browning|HFS IMPACT Task Orders 1-4|Sherri Butler
+IL|Randy Browning|MMIS IV&V|Sherri Butler
+LA|Patti Garofalo|OTS CSE Modernization 2025|Melody Harrington
+MD|Ken Dybevik|MMT EPMO|Theresa Fahey
+MS|Jeff Watts|DHS SUCCESS IVV|Jeff Watts
+MS|Jeff Watts|DOM Business Continuity (Knwl Svcs)|Jeff Watts
+NC|Randy Browning|CARS IV&V|Karen Asheley-Baker
+ND|Jean Doeringsfeld|MES Systems Integrator|Jill Garris
+NH|Jean Doeringsfeld|CCWIS IV&V|Douglas Morsbach
+NH|Ken Dybevik|MMIS QA/IES IV&V|Tammy Damon
+NM|Jeff Watts|DPS ILP IV&V 2024|Jeff Watts
+NM|Jeff Watts|ERB PAS Modernization IVV|Jeff Watts
+NM|Jeff Watts|HED LDS IVV 2026|Jeff Watts
+NM|Jeff Watts|HSD MMISR 2023|Jeff Watts
+NY|Ken Dybevik|HIX QA|Ken Lanoue
+NY|Ken Dybevik|MMIS MDW QA|Karen Chan
+OR|Dave Rudolph|iQMS DAS Payroll Transformation|Dave Rudolph
+OR|Dave Rudolph|iQMS DOH ALERT IIS|Dave Rudolph
+OR|Dave Rudolph|iQMS DOJ LTR 2.0|Dave Rudolph
+OR|Dave Rudolph|iQMS DOR Contact Center Mod|Dave Rudolph
+OR|Dave Rudolph|iQMS DOR ELVIS|Dave Rudolph
+OR|Dave Rudolph|iQMS DOT Comml Vehicle Regis|Dave Rudolph
+OR|Dave Rudolph|iQMS HECC|Dave Rudolph
+OR|Dave Rudolph|iQMS ODDS for PEMS|Dave Rudolph
+OR|Dave Rudolph|iQMS ODHS OHA HR1 Portfolio|Dave Rudolph
+OR|Dave Rudolph|iQMS OHA Closed Loop Referral|Dave Rudolph
+OR|Dave Rudolph|iQMS OHA HIVE|Dave Rudolph
+OR|Dave Rudolph|iQMS OHA MMIS AWS Cloud|Dave Rudolph
+OR|Dave Rudolph|iQMS OHA PEBB BMS|Dave Rudolph
+OR|Dave Rudolph|iQMS OHA PTC QA|Dave Rudolph
+OR|Dave Rudolph|iQMS TSPC EDS|Dave Rudolph
+OR|Dave Rudolph|TWIST to Web QA|Clay Nickels
+OR|Dinah Smith|EIS PMO|Dinah Smith
+OR|Dinah Smith|MMIS Modularity|Dinah Smith
+OR|Dinah Smith|ODA OneODA PM Services|Dinah Smith
+PR|Lonnie Wendling|MP PRE|Sharline Rosales
+PR|Randy Browning|PeopleSoft Production Supp|Marleane Cesareo
+SC|Lonnie Wendling|Agile Team|Lonnie Wendling
+TN|Randy Browning|MMIS Business Support|Roxanne Carpino`
+    .trim().split(/\r?\n/).map(line => line.split("|"));
+
+  const layout = [
+    ".. .. .. .. .. . ME",
+    ".. .. .. WI. . VT NH.",
+    "WA ID MT ND MN IL MI. NY MA. .",
+    "OR NV WY SD IA IN OH PA NJ CT RI.",
+    "CA UT CO NE MO KY WV VA MD DE DC.",
+    ". AZ NM KS AR TN NC SC. .. .",
+    ".. . OK LA MS AL GA. .. .",
+    ".. . TX. .. . FL. .."
+  ];
+
+  const $ = id => document.getElementById(id);
+  const make = (tag, text) => {
+    const node = document.createElement(tag);
+    if (text!== undefined) node.textContent = text;
+    return node;
+  };
+  const assignments = new Map();
+  for (const [code, programManager, project, projectManager] of rows) {
+    if (!assignments.has(code)) assignments.set(code, new Map());
+    const groups = assignments.get(code);
+    if (!groups.has(programManager)) groups.set(programManager, []);
+    groups.get(programManager).push([project, projectManager]);
+  }
+  const count = code => [...(assignments.get(code)?.values() || [])]
+    .reduce((n, projects) => n + projects.length, 0);
+
+  function renderDetails(code, target) {
+    target.replaceChildren();
+    const groups = assignments.get(code);
+    if (!groups) {
+      target.append(make("p", "No assignments in the prototype dataset."));
+      return;
+    }
+    for (const [programManager, projects] of groups) {
+      const group = make("section");
+      group.className = "group";
+      const heading = make("h4");
+      heading.append(make("small", "Program Manager"), programManager);
+      const list = make("ul");
+      for (const [project, manager] of projects) {
+        const item = make("li");
+        item.append(project + " — ", make("strong", manager));
+        list.append(item);
+      }
+      group.append(heading, list);
+      target.append(group);
+    }
+  }
+
+  const buttons = new Map();
+  const popup = $("popup");
+  const body = $("popup-body");
+  const picker = $("jurisdiction");
+  const close = $("close");
+  let pinned = false, current = "", opener = null, timer = 0;
+
+  function show(code, pin, origin) {
+    clearTimeout(timer);
+    current = code;
+    pinned = pin;
+    opener = origin;
+    $("popup-title").textContent = code + " assignments";
+    $("popup-mode").textContent = pin? "Selection pinned": "Hover preview";
+    close.tabIndex = pin? 0: -1;
+    renderDetails(code, body);
+    $("hint").hidden = true;
+    popup.hidden = false;
+    body.scrollTop = 0;
+    picker.value = pin? code: "";
+    for (const [key, button] of buttons) {
+      button.setAttribute("aria-pressed", String(pin && key === code));
+    }
+  }
+
+  function hide(restoreFocus = false) {
+    clearTimeout(timer);
+    const previous = opener;
+    popup.hidden = true;
+    $("hint").hidden = false;
+    current = "";
+    pinned = false;
+    opener = null;
+    picker.value = "";
+    for (const button of buttons.values()) button.setAttribute("aria-pressed", "false");
+    if (restoreFocus && previous) previous.focus();
+  }
+
+  function closeAfterHover() {
+    clearTimeout(timer);
+    timer = setTimeout(() => { if (!pinned) hide(); }, 320);
+  }
+
+  function addTile(code, container, row, column) {
+    const n = count(code);
+    const button = make("button", code);
+    button.type = "button";
+    button.className = n? "tile active": "tile";
+    button.dataset.code = code;
+    button.setAttribute("aria-label", `${code}: ${n} project${n === 1? "": "s"}`);
+    button.setAttribute("aria-controls", "popup");
+    button.setAttribute("aria-pressed", "false");
+    if (row!== undefined) {
+      button.style.gridRow = String(row);
+      button.style.gridColumn = String(column);
+    }
+    button.addEventListener("pointerenter", event => {
+      if (!pinned && event.pointerType === "mouse" && n > 0) show(code, false, button);
+    });
+    button.addEventListener("pointerleave", () => {
+      if (!pinned && current === code) closeAfterHover();
+    });
+    button.addEventListener("click", event => {
+      if (pinned && current === code) hide();
+      else {
+        show(code, true, button);
+        if (event.detail === 0) close.focus();
+      }
+    });
+    buttons.set(code, button);
+    container.append(button);
+  }
+
+  layout.forEach((line, row) => line.split(" ").forEach((code, column) => {
+    if (code!== ".") addTile(code, $("grid"), row + 1, column + 1);
+  }));
+  for (const code of ["AK", "HI"]) addTile(code, $("insets"));
+  for (const code of ["AS", "GU", "MP", "PR", "VI"]) addTile(code, $("territories"));
+
+  for (const code of [...buttons.keys()].sort()) {
+    const option = make("option", code);
+    option.value = code;
+    picker.append(option);
+  }
+  picker.addEventListener("change", () => {
+    if (picker.value) show(picker.value, true, picker);
+    else hide();
+  });
+  popup.addEventListener("pointerenter", () => clearTimeout(timer));
+  popup.addEventListener("pointerleave", () => { if (!pinned) closeAfterHover(); });
+  popup.addEventListener("focusin", () => clearTimeout(timer));
+  close.addEventListener("click", () => hide(true));
+  document.addEventListener("keydown", event => {
+    if (event.key === "Escape" &&!popup.hidden) {
+      event.preventDefault();
+      hide(pinned || popup.contains(document.activeElement));
+    }
+  });
+
+  $("snapshot").textContent =
+    `${rows.length} assignments across ${assignments.size} jurisdictions. SLED is excluded. Test data only; no live feed.`;
+  for (const code of [...assignments.keys()].sort()) {
+    const details = make("details");
+    const n = count(code);
+    details.append(make("summary", `${code} · ${n} assignment${n === 1? "": "s"}`));
+    const wrapper = make("div");
+    wrapper.className = "directory-body";
+    renderDetails(code, wrapper);
+    details.append(wrapper);
+    $("directory").append(details);
+  }
+})();
+</script>
+</body>
+</html>
